@@ -1,0 +1,3 @@
+look, currently this automation working good, but now i'm thinking about to make it flexible, so i decided somethings, so first i want you to add in that before writting prompt, clicking on generate button, just simply click on the 'select model' option you can see in the image even i created red circle arround it to show you clearly ok,
+
+for now just click on it, when this heppens, then i will tell you what to do next

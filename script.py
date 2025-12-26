@@ -133,48 +133,214 @@ class LMArenaImageScraper:
     async def click_select_model(self):
         """Click the select model dropdown"""
         try:
-            # Try various selectors for the select model dropdown
-            model_selectors = [
-                'button:has-text("Select model")',
-                'button:has-text("Select model...")',
-                # When a model is already selected, it shows the model name
-                'button[class*="model"]:has-text("gemini")',
-                'button[class*="model"]:has-text("claude")',
-                'button[class*="model"]:has-text("gpt")',
-                'button[class*="model"]:has-text("llama")',
-                'button[class*="model"]:has-text("mistral")',
-                'button[class*="model"]:has-text("dalle")',
-                'button[class*="model"]:has-text("midjourney")',
-                'button[class*="model"]:has-text("stable")',
-                'button[class*="model"]:has-text("flux")',
-                # Generic model selectors
-                '[data-testid="model-selector"]',
-                '.model-selector',
-                'div[role="button"]:has-text("model")',
-                'button[class*="model"]',
-                # Fallback: look for any button that might be the model selector
-                'button[class*="select"]',
-                'div[class*="select"]:has-text("model")',
-            ]
+            print("🎯 Attempting to find model selector...")
 
-            for selector in model_selectors:
+            # First, let's try to find any button that might be clickable and contains model-related text
+            all_buttons = await self.page.query_selector_all('button')
+            model_candidates = []
+
+            for i, button in enumerate(all_buttons):
                 try:
-                    element = await self.page.wait_for_selector(selector, timeout=2000)
-                    if element:
-                        # Check if this element is visible and clickable
-                        is_visible = await element.is_visible()
-                        if is_visible:
-                            await element.click()
-                            print("✓ Clicked select model dropdown")
-                            return True
+                    text = await button.inner_text()
+                    class_attr = await button.get_attribute('class') or ''
+                    is_visible = await button.is_visible()
+
+                    # Look for buttons that might be model selectors
+                    if (is_visible and
+                        ('model' in text.lower() or
+                         'select' in class_attr.lower() or
+                         'model' in class_attr.lower() or
+                         text.strip() == '')):  # Empty text buttons are often dropdowns
+
+                        model_candidates.append((i, button, text, class_attr))
+                        print(f"  🎯 Candidate {i}: '{text}' | class: '{class_attr}'")
+
                 except:
                     continue
 
-            print("✗ Could not find select model dropdown")
+            # Try clicking on the best candidates
+            for i, (index, button, text, class_attr) in enumerate(model_candidates):
+                try:
+                    print(f"🔘 Attempting to click candidate {index}: '{text}'")
+
+                    # Scroll element into view first
+                    await button.scroll_into_view_if_needed()
+
+                    # Try clicking
+                    await button.click()
+                    print("✓ Clicked select model dropdown")
+
+                    # Wait for dropdown to potentially open
+                    await asyncio.sleep(2)
+
+                    # Check if dropdown options appeared
+                    dropdown_visible = await self.check_dropdown_options()
+                    if dropdown_visible:
+                        print("✓ Dropdown options are now visible")
+                        return True
+                    else:
+                        print("✗ Dropdown options did not appear, trying next candidate...")
+
+                except Exception as e:
+                    print(f"✗ Error clicking candidate {index}: {e}")
+                    continue
+
+            print("✗ Could not find a working select model dropdown")
             return False
         except Exception as e:
             print(f"✗ Error clicking select model: {e}")
             return False
+
+    async def check_dropdown_options(self):
+        """Check if dropdown options are visible"""
+        try:
+            print("🔍 Checking for dropdown options...")
+
+            # Look for common dropdown option selectors
+            option_selectors = [
+                'div[class*="option"]',
+                'div[class*="menu"]',
+                'div[role="option"]',
+                'li[class*="option"]',
+                '.dropdown-menu',
+                '.select-options',
+                '[class*="model"]:has-text("gemini")',
+                '[class*="model"]:has-text("claude")',
+                # More generic selectors for any dropdown
+                'div[class*="dropdown"]',
+                'div[class*="popup"]',
+                'div[class*="modal"]',
+                'ul[class*="list"]',
+                'div[style*="position: absolute"]',
+                'div[style*="z-index"]',
+            ]
+
+            for selector in option_selectors:
+                try:
+                    elements = await self.page.query_selector_all(selector)
+                    if elements and len(elements) > 0:
+                        # Check if any are visible
+                        visible_count = 0
+                        for elem in elements[:5]:  # Check first 5 elements
+                            if await elem.is_visible():
+                                visible_count += 1
+                                if visible_count >= 1:  # If we find at least one visible element
+                                    print(f"  ✓ Found visible dropdown option with selector: {selector}")
+                                    return True
+                except:
+                    continue
+
+            # Also check for any new elements that appeared (indicating a dropdown opened)
+            print("  📊 Checking for newly appeared elements...")
+            all_divs = await self.page.query_selector_all('div')
+            visible_divs = [div for div in all_divs if await div.is_visible()]
+
+            # If we have many visible divs, a dropdown might have opened
+            if len(visible_divs) > 20:  # Arbitrary threshold
+                print(f"  ✓ Many visible divs detected ({len(visible_divs)}), dropdown likely opened")
+                return True
+
+            return False
+        except Exception as e:
+            print(f"✗ Error checking dropdown options: {e}")
+            return False
+
+    async def inspect_model_selector_area(self):
+        """Inspect the page structure around model selection"""
+        try:
+            print("🔍 Looking for model selector elements...")
+
+            # Look for buttons that might be model selectors
+            buttons = await self.page.query_selector_all('button')
+            print(f"📊 Found {len(buttons)} buttons on page")
+
+            for i, button in enumerate(buttons[:10]):  # Check first 10 buttons
+                try:
+                    text = await button.inner_text()
+                    class_attr = await button.get_attribute('class') or ''
+                    role = await button.get_attribute('role') or ''
+                    is_visible = await button.is_visible()
+
+                    if is_visible and ('model' in text.lower() or 'select' in class_attr.lower() or 'model' in class_attr.lower()):
+                        print(f"  🔘 Button {i}: '{text}' | class: '{class_attr}' | role: '{role}'")
+
+                    # If it has "select" in class, it's likely our target
+                    if 'select' in class_attr.lower() and is_visible:
+                        print(f"    🎯 SELECT CANDIDATE: Button {i}: '{text}' | class: '{class_attr}'")
+
+                except Exception as e:
+                    print(f"    Error inspecting button {i}: {e}")
+
+            # Look for divs with role button that might be model selectors
+            divs = await self.page.query_selector_all('div[role="button"]')
+            print(f"📊 Found {len(divs)} divs with role='button'")
+
+            for i, div in enumerate(divs[:10]):  # Check first 10 divs
+                try:
+                    text = await div.inner_text()
+                    class_attr = await div.get_attribute('class') or ''
+                    is_visible = await div.is_visible()
+
+                    if is_visible and ('model' in text.lower() or 'select' in class_attr.lower() or 'model' in class_attr.lower()):
+                        print(f"  📦 Div {i}: '{text}' | class: '{class_attr}'")
+
+                except Exception as e:
+                    print(f"    Error inspecting div {i}: {e}")
+
+        except Exception as e:
+            print(f"✗ Error inspecting page: {e}")
+
+    async def list_available_models(self):
+        """List all available models in the dropdown"""
+        try:
+            print("🔍 Looking for available models in dropdown...")
+
+            # Look for model options in the dropdown
+            model_options = [
+                'div[class*="option"]:has-text("gemini")',
+                'div[class*="option"]:has-text("claude")',
+                'div[class*="option"]:has-text("gpt")',
+                'div[class*="option"]:has-text("llama")',
+                'div[class*="option"]:has-text("mistral")',
+                'div[class*="option"]:has-text("dalle")',
+                'div[class*="option"]:has-text("midjourney")',
+                'div[class*="option"]:has-text("stable")',
+                'div[class*="option"]:has-text("flux")',
+                'div[role="option"]:has-text("gemini")',
+                'div[role="option"]:has-text("claude")',
+                'div[role="option"]:has-text("gpt")',
+                'div[role="option"]:has-text("llama")',
+                'div[role="option"]:has-text("mistral")',
+                'div[role="option"]:has-text("dalle")',
+                'div[role="option"]:has-text("midjourney")',
+                'div[role="option"]:has-text("stable")',
+                'div[role="option"]:has-text("flux")',
+            ]
+
+            found_models = []
+
+            for selector in model_options:
+                try:
+                    elements = await self.page.query_selector_all(selector)
+                    for elem in elements:
+                        if await elem.is_visible():
+                            text = await elem.inner_text()
+                            if text.strip() and text.strip() not in found_models:
+                                found_models.append(text.strip())
+                                print(f"  📋 Found model: {text.strip()}")
+                except:
+                    continue
+
+            if found_models:
+                print(f"✓ Total models found: {len(found_models)}")
+                return found_models
+            else:
+                print("✗ No models found in dropdown")
+                return []
+
+        except Exception as e:
+            print(f"✗ Error listing models: {e}")
+            return []
 
     async def click_generate_button(self):
         """Click the generate/submit button"""
@@ -287,9 +453,20 @@ class LMArenaImageScraper:
         if current_model:
             print(f"✓ Current model: {current_model}")
 
+        # Debug: Let's inspect the page structure around model selection
+        print("🔍 Inspecting page structure for model selector...")
+        await self.inspect_model_selector_area()
+
         # Click select model dropdown first
         if not await self.click_select_model():
             return False
+
+        # List available models in the dropdown
+        available_models = await self.list_available_models()
+        if available_models:
+            print(f"📝 Available models: {', '.join(available_models)}")
+        else:
+            print("⚠️ No models found in dropdown, continuing anyway...")
 
         # Enter prompt
         if not await self.enter_prompt(prompt):
